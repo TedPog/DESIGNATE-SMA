@@ -15,7 +15,6 @@
 # DDO implementieren
 #
 #
-
 MESA_VERS = "2.4.0"
 ### Load necessary packages
 from mesa import Agent, Model
@@ -29,9 +28,11 @@ import random as random
 import os
 import matplotlib.pyplot as plt
 from matplotlib.path import Path
-import scipy.stats
+#import scipy.stats
+from Input_wrappers import Input_signal
+from Model_wrappers import Base_model
 from RMpolicy import RegretMatchingPolicy #TODO: align with Policy class
-from policy import UCB1,EpsilonGreedy
+from policy import UCB1,EpsilonGreedy, HighConfidenceElimination
 
 ###-------------DEFINE MODEL VARIABLES -----------------------------------
 
@@ -74,13 +75,14 @@ TS_ACCEPT_DDP = 50
 
 
 class ModelSocialMedia(Model):
-    def __init__(self, user_number, website_number, width, height):
+    def __init__(self, user_number, website_number, width, height,input_signal):
         super().__init__(user_number, website_number, width, height)
         self.user_number = user_number  # number of user agents
         self.website_number = website_number    # number of experimental agents
         self.grid = MultiGrid(width, height, False)     # size of grid
         self.schedule = RandomActivation(self)
         self.running = True
+        self.input_signal = input_signal
 
 
         # Get all possible grid cell positions and shuffle them
@@ -89,7 +91,9 @@ class ModelSocialMedia(Model):
 
         # create control agents
         for i in range(self.user_number):
-            a = UserAgent(i, self,policy=EpsilonGreedy(0.1))
+            #a = UserAgent(i, self,policy=EpsilonGreedy(0.1))
+            #a = UserAgent(i, self,policy=UCB1())
+            a = UserAgent(i, self, policy=HighConfidenceElimination())
             self.schedule.add(a)
             pos = all_positions.pop()  # Get a unique position
             self.grid.place_agent(a, pos)   # adding coordinates
@@ -174,8 +178,8 @@ class UserAgent(Agent):
         self.user_trait = random.choice(TRAIT)
         self.P_accept = 50
         self.policy = policy
-
         self.website_behavior = 0
+        self.input_signal = 0
 
         #self.current_website = random.randint(NR_USERS, NR_USERS + NR_WEBSITE)
         self.current_website = random.randint(0, NR_WEBSITE-1)
@@ -183,6 +187,9 @@ class UserAgent(Agent):
     def get_P_accept(self):
         self.P_accept = ((100-self.user_trait) + self.user_state) * 0.5
         #print(self.unique_id, self.user_trait, self.user_state, self.P_accept)
+
+    def get_input_signal(self):
+        self.model.input_signal.generate(self)
 
     def growing_website_need(self):
         self.website_need += self.website_need * WEB_NEED_INCREASE
@@ -220,8 +227,6 @@ class UserAgent(Agent):
 
 
     def socialMedia_use(self):
-
-
         if DECISION_LVL:
             # OLD
             if self.P_accept >= TS_ACCEPT_DDP:
@@ -353,7 +358,7 @@ class WebsiteAgent(Agent):
 ### -----       RUN THE MODEL   ------ ###
 
 
-model_DDP = ModelSocialMedia(NR_USERS, NR_WEBSITE, WIDTH, HEIGHT)
+model_DDP = ModelSocialMedia(NR_USERS, NR_WEBSITE, WIDTH, HEIGHT, input_signal=Input_signal())
 for i in range(STEPS):
     model_DDP.step()
 
@@ -445,8 +450,6 @@ def plot_agent_movements(user_positions, user_first_positions, website_positions
     #plt.tight_layout()
     plt.show()
 
-
-
 def plot_single_agent_movements(user_positions, user_first_positions, website_positions, agent_id_to_plot):
     """
     Plots the positions of static website agents and the movement trajectory of a specific user agent.
@@ -486,7 +489,7 @@ def plot_single_agent_characteristics(agent_id):
     plt.figure(figsize=(10, 8))
     user_data = UserAgentDataFrame.xs(key=agent_id, level="AgentID")  # Replace 0 with your chosen agent's ID
 
-    plt.plot(user_data.index, user_data["website_need"], label="Trait", color="black")
+    plt.plot(user_data.index, user_data["website_need"], label="Need", color="black")
     plt.plot(user_data.index, user_data["user_trait"], label="Trait", color="violet")
     plt.plot(user_data.index, user_data["user_state"], label="State", color="blue")
     plt.plot(user_data.index, user_data["P_accept"], label="P_accept", color="green")
@@ -524,8 +527,8 @@ for agent_id, data in UserAgentDataFrame.groupby("AgentID"):
 all_agents_values(UserAgentDataFrame)
 #all_agents_values_websiteneed(UserAgentDataFrame)
 
-scatter_plots_position(user_positions)
-plot_agent_movements(user_positions, user_first_positions, website_positions)
+#scatter_plots_position(user_positions)
+#plot_agent_movements(user_positions, user_first_positions, website_positions)
 
 plot_single_agent_characteristics(1)
 plot_single_agent_movements(user_positions, user_first_positions, website_positions, 1)
